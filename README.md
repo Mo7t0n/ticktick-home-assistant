@@ -33,7 +33,7 @@ This is a fork of [Hantick/ticktick-home-assistant](https://github.com/Hantick/t
   entity: sensor.__name__
   ```
 
-  - Sorting (due date, priority, start date, title, or tag) and filtering (priority, tag, due date), remembered per list.
+  - Sorting (due date, priority, start date, title, or tag) and filtering (priority, tag, due date), remembered per list and per Home Assistant user (each user gets their own choices on every device they log in on).
   - Grouping by due-date bucket or by tag, with drag-and-drop reordering of tag group headings.
   - Checklist support, including completing individual sub-items.
   - A detail popup per item showing its content, checklist, tags (addable/removable right there), and other properties.

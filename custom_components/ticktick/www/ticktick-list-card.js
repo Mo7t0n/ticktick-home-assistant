@@ -226,27 +226,75 @@ const COMPLETED_GROUP_KEY = "__completed__";
 // and vanish on every reload). Keyed by entity id rather than the card
 // instance so the choice survives the card being torn down and recreated
 // (e.g. a dashboard reload), which is exactly the case that needs fixing.
+//
+// The state is stored per Home Assistant user profile: the authoritative
+// copy lives in HA's own per-user frontend storage (the same
+// frontend/get_user_data / frontend/set_user_data websocket commands HA
+// uses for its own per-user UI preferences), so every user keeps their own
+// filters and gets them on every device they log in on - e.g. a wall
+// tablet logged in as a kiosk user no longer shares (or overwrites) the
+// filters picked on a phone logged in as someone else. localStorage is
+// kept as a per-user cache so the card can render the right state
+// synchronously in setConfig before the websocket answer arrives.
 const STATE_STORAGE_PREFIX = "ticktick-list-card-state:";
+const USER_DATA_PREFIX = "ticktick-list-card-state:";
 
-function loadStoredState(entityId) {
-  if (!entityId) return null;
+function storageKey(entityId, userId) {
+  return userId
+    ? `${STATE_STORAGE_PREFIX}${userId}:${entityId}`
+    : STATE_STORAGE_PREFIX + entityId;
+}
+
+function readLocal(key) {
   try {
-    const raw = localStorage.getItem(STATE_STORAGE_PREFIX + entityId);
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch (err) {
     return null;
   }
 }
 
-function saveStoredState(entityId, state) {
+function loadStoredState(entityId, userId) {
+  if (!entityId) return null;
+  // Falls back to the pre-per-user key (no user id) so existing setups
+  // keep their filters the first time after updating; the first save then
+  // moves them to the user's own profile.
+  return (userId && readLocal(storageKey(entityId, userId))) || readLocal(storageKey(entityId));
+}
+
+function saveStoredState(entityId, userId, state) {
   if (!entityId) return;
   try {
-    localStorage.setItem(STATE_STORAGE_PREFIX + entityId, JSON.stringify(state));
+    localStorage.setItem(storageKey(entityId, userId), JSON.stringify(state));
   } catch (err) {
     // Storage disabled/full/unavailable (e.g. private browsing) - the
-    // in-memory state still works for the rest of this session, it just
-    // won't survive a reload.
+    // in-memory state (and the per-user copy in HA) still work, this
+    // browser just can't use its cache on the next reload.
   }
+}
+
+async function loadUserState(hass, entityId) {
+  if (!hass?.callWS || !entityId) return null;
+  try {
+    const res = await hass.callWS({
+      type: "frontend/get_user_data",
+      key: USER_DATA_PREFIX + entityId,
+    });
+    const value = res?.value;
+    return value && typeof value === "object" ? value : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveUserState(hass, entityId, state) {
+  if (!hass?.callWS || !entityId) return;
+  hass
+    .callWS({ type: "frontend/set_user_data", key: USER_DATA_PREFIX + entityId, value: state })
+    .catch(() => {
+      // Not fatal: the localStorage cache above still has it for this
+      // browser; it just won't follow the user to other devices.
+    });
 }
 
 const CHECK_ICON =
@@ -667,20 +715,12 @@ class TickTickListCard extends HTMLElement {
     // element got torn down and recreated) take priority over the YAML
     // defaults below - those defaults only ever apply the very first time a
     // given entity's card is used.
-    const stored = loadStoredState(cfg.entity) || {};
-    this._sortBy = stored.sortBy || cfg.sort_by || "dueDate";
-    this._sortBySecondary = stored.sortBySecondary || cfg.sort_by_secondary || "title";
-    this._sortDirection =
-      stored.sortDirection || (cfg.sort_direction === "desc" ? "desc" : "asc");
-    this._filters = {
-      priority: new Set(stored.filterPriority || cfg.filter_priority || []),
-      tags: new Set(stored.filterTags || cfg.filter_tags || []),
-      buckets: new Set(stored.filterDueBuckets || cfg.filter_due_buckets || []),
-    };
-    // User-customized order of tag group headings when grouping by tag
-    // (drag-and-drop reordering, see the Sortable usage in _render()) - no
-    // YAML fallback, same reasoning as the other live-choice fields above.
-    this._tagOrder = Array.isArray(stored.tagOrder) ? stored.tagOrder : [];
+    this._applyStoredState(loadStoredState(cfg.entity, this._hass?.user?.id));
+    // Forces a fresh fetch of this user's stored state for the (possibly
+    // new) entity on the next hass update - see _syncUserState().
+    this._userStateKey = null;
+    this._stateDirty = false;
+    if (this._hass) this._syncUserState();
     // A card-level setting (visual editor toggle, not a localStorage live
     // preference like the sort/filter state above) rather than a per-
     // session choice, since it changes how the card behaves structurally,
@@ -704,8 +744,56 @@ class TickTickListCard extends HTMLElement {
     if (this._hass && !this._tagDragActive) this._render();
   }
 
+  _applyStoredState(storedState) {
+    const cfg = this._config || {};
+    const stored = storedState || {};
+    this._sortBy = stored.sortBy || cfg.sort_by || "dueDate";
+    this._sortBySecondary = stored.sortBySecondary || cfg.sort_by_secondary || "title";
+    this._sortDirection =
+      stored.sortDirection || (cfg.sort_direction === "desc" ? "desc" : "asc");
+    this._filters = {
+      priority: new Set(stored.filterPriority || cfg.filter_priority || []),
+      tags: new Set(stored.filterTags || cfg.filter_tags || []),
+      buckets: new Set(stored.filterDueBuckets || cfg.filter_due_buckets || []),
+    };
+    // User-customized order of tag group headings when grouping by tag
+    // (drag-and-drop reordering, see the Sortable usage in _render()) - no
+    // YAML fallback, same reasoning as the other live-choice fields above.
+    this._tagOrder = Array.isArray(stored.tagOrder) ? stored.tagOrder : [];
+  }
+
+  // Fetches this user's stored state for the card's entity from HA (once
+  // per user+entity) and applies it if the user hasn't changed anything in
+  // the meantime - the localStorage cache applied in setConfig may be stale
+  // (another device changed it) or missing (first visit on this device).
+  _syncUserState() {
+    const entity = this._config?.entity;
+    const userId = this._hass?.user?.id;
+    if (!entity || !userId) return;
+    const key = `${userId}:${entity}`;
+    if (this._userStateKey === key) return;
+    this._userStateKey = key;
+    // setConfig may have run before hass (so before the user was known)
+    // and applied the legacy cache - re-read this user's own cache first.
+    if (!this._stateDirty) this._applyStoredState(loadStoredState(entity, userId));
+    loadUserState(this._hass, entity).then((stored) => {
+      if (this._userStateKey !== key) return; // entity/user changed meanwhile
+      if (!stored) {
+        // Nothing saved in this profile yet: seed it from what this
+        // browser already had (e.g. filters from before this update).
+        const local = loadStoredState(entity, userId);
+        if (local) saveUserState(this._hass, entity, local);
+        return;
+      }
+      if (this._stateDirty) return; // don't clobber a choice made just now
+      saveStoredState(entity, userId, stored);
+      this._applyStoredState(stored);
+      if (!this._tagDragActive) this._render();
+    });
+  }
+
   _persistState() {
-    saveStoredState(this._config?.entity, {
+    const state = {
       sortBy: this._sortBy,
       sortBySecondary: this._sortBySecondary,
       sortDirection: this._sortDirection,
@@ -713,7 +801,11 @@ class TickTickListCard extends HTMLElement {
       filterTags: [...this._filters.tags],
       filterDueBuckets: [...this._filters.buckets],
       tagOrder: this._tagOrder,
-    });
+    };
+    this._stateDirty = true;
+    const entity = this._config?.entity;
+    saveStoredState(entity, this._hass?.user?.id, state);
+    if (this._hass?.user?.id) saveUserState(this._hass, entity, state);
   }
 
   getGridOptions() {
@@ -745,6 +837,7 @@ class TickTickListCard extends HTMLElement {
     const oldHass = this._hass;
     this._hass = hass;
     if (!this._config) return;
+    this._syncUserState();
     const entity = this._config.entity;
     const stateChanged = !oldHass || oldHass.states[entity] !== hass.states[entity];
     const localeChanged = oldHass?.locale?.language !== hass?.locale?.language;
