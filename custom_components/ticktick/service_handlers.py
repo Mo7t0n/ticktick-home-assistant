@@ -319,7 +319,7 @@ def handle_update_task(get_client: ClientGetter) -> ServiceHandler:
                 priority = call.data.get("priority")
                 if isinstance(priority, str):
                     try:
-                        existing_task.priority = TaskPriority[priority]
+                        existing_task.priority = TaskPriority[priority.upper()]
                     except KeyError:
                         _LOGGER.warning(
                             "Invalid priority value: %s. Ignoring.", priority
@@ -377,7 +377,7 @@ def _create_handler(
                     )
                 if "priority" in args and isinstance(args["priority"], str):
                     try:
-                        args["priority"] = TaskPriority[args["priority"]]
+                        args["priority"] = TaskPriority[args["priority"].upper()]
                     except Exception:
                         args["priority"] = None
                 for list_field in ("tags", "reminders"):

@@ -62,10 +62,10 @@ create_task:
       selector:
         select:
           options:
-          - NONE
-          - LOW
-          - MEDIUM
-          - HIGH
+          - none
+          - low
+          - medium
+          - high
           translation_key: priority
     sortOrder:
       selector:
@@ -134,10 +134,10 @@ update_task:
       selector:
         select:
           options:
-          - NONE
-          - LOW
-          - MEDIUM
-          - HIGH
+          - none
+          - low
+          - medium
+          - high
           translation_key: priority
     sortOrder:
       selector:
