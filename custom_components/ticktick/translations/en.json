@@ -1,34 +1,284 @@
 {
-    "config": {
-        "abort": {
-            "already_configured": "Account is already configured",
-            "already_in_progress": "Configuration flow is already in progress",
-            "authorize_url_timeout": "Timeout generating authorize URL.",
-            "missing_configuration": "The component is not configured. Please follow the documentation.",
-            "no_url_available": "No URL available. For information about this error, [check the help section]({docs_url})",
-            "oauth_error": "Received invalid token data.",
-            "oauth_failed": "Error while obtaining access token.",
-            "oauth_timeout": "Timeout resolving OAuth token.",
-            "oauth_unauthorized": "OAuth authorization error while obtaining access token.",
-            "user_rejected_authorize": "Account linking rejected: {error}"
-        },
-        "create_entry": {
-            "default": "Successfully authenticated"
-        },
-        "step": {
-            "pick_implementation": {
-                "title": "Pick authentication method"
-            }
-        }
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Pick authentication method"
+      },
+      "reauth_confirm": {
+        "title": "Sign in to TickTick again",
+        "description": "TickTick no longer accepts the saved sign-in. Sign in again to keep your lists in Home Assistant."
+      }
     },
-    "options": {
-        "step": {
-            "init": {
-                "description": "Configure how often TickTick lists are refreshed from the server.",
-                "data": {
-                    "scan_interval": "Sync interval (minutes)"
-                }
-            }
-        }
+    "abort": {
+      "missing_configuration": "Set up application credentials for TickTick first, see the documentation."
+    },
+    "create_entry": {
+      "default": "Successfully authenticated"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Configure how often TickTick lists are refreshed from the server.",
+        "data": {
+          "scan_interval": "Sync interval (minutes)"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "TickTick rejected the saved sign-in, please sign in again."
+    },
+    "update_failed": {
+      "message": "Error communicating with TickTick: {error}"
+    },
+    "service_failed": {
+      "message": "TickTick request failed: {error}"
+    },
+    "not_loaded": {
+      "message": "No TickTick account is loaded."
+    },
+    "multiple_entries": {
+      "message": "More than one TickTick account is set up, choose one with the config_entry_id field."
+    },
+    "entry_not_found": {
+      "message": "No TickTick account with config entry ID {entry_id} was found."
+    },
+    "create_completed": {
+      "message": "Only open tasks can be created in TickTick."
+    },
+    "invalid_date": {
+      "message": "Invalid date '{value}', use the format yyyy-MM-dd HH:mm:ss."
+    },
+    "invalid_time_zone": {
+      "message": "Unknown time zone '{value}'."
+    }
+  },
+  "selector": {
+    "priority": {
+      "options": {
+        "NONE": "None",
+        "LOW": "Low",
+        "MEDIUM": "Medium",
+        "HIGH": "High"
+      }
+    }
+  },
+  "services": {
+    "get_task": {
+      "name": "Get task",
+      "description": "Returns a task from TickTick.",
+      "fields": {
+        "projectId": {
+          "name": "List ID",
+          "description": "ID of the TickTick list (project), shown in the project_id attribute of the list's sensor."
+        },
+        "taskId": {
+          "name": "Task ID",
+          "description": "ID of the task in TickTick."
+        },
+        "config_entry_id": {
+          "name": "TickTick account",
+          "description": "Only needed if more than one TickTick account is set up."
+        }
+      }
+    },
+    "create_task": {
+      "name": "Create task",
+      "description": "Creates a task in TickTick.",
+      "fields": {
+        "projectId": {
+          "name": "List ID",
+          "description": "ID of the TickTick list (project), shown in the project_id attribute of the list's sensor."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title of the task."
+        },
+        "content": {
+          "name": "Content",
+          "description": "Content (notes) of the task."
+        },
+        "desc": {
+          "name": "Checklist description",
+          "description": "Description of a checklist task."
+        },
+        "isAllDay": {
+          "name": "All day",
+          "description": "Whether the task lasts all day."
+        },
+        "startDate": {
+          "name": "Start date",
+          "description": "Start date and time in 'yyyy-MM-dd HH:mm:ss' format."
+        },
+        "dueDate": {
+          "name": "Due date",
+          "description": "Due date and time in 'yyyy-MM-dd HH:mm:ss' format."
+        },
+        "timeZone": {
+          "name": "Time zone",
+          "description": "Time zone of the start and due date. Defaults to the Home Assistant time zone."
+        },
+        "repeatFlag": {
+          "name": "Repeat rule",
+          "description": "Recurrence rule of the task (iCalendar RRULE)."
+        },
+        "reminders": {
+          "name": "Reminders",
+          "description": "Reminder triggers in iCalendar format, for example TRIGGER:P0DT9H0M0S."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "Priority of the task."
+        },
+        "sortOrder": {
+          "name": "Sort order",
+          "description": "Position of the task in its list."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Tags of the task. An empty list removes all tags."
+        },
+        "config_entry_id": {
+          "name": "TickTick account",
+          "description": "Only needed if more than one TickTick account is set up."
+        }
+      }
+    },
+    "update_task": {
+      "name": "Update task",
+      "description": "Updates a task in TickTick. Only the fields given are changed.",
+      "fields": {
+        "projectId": {
+          "name": "List ID",
+          "description": "ID of the TickTick list (project), shown in the project_id attribute of the list's sensor."
+        },
+        "taskId": {
+          "name": "Task ID",
+          "description": "ID of the task in TickTick."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title of the task."
+        },
+        "content": {
+          "name": "Content",
+          "description": "Content (notes) of the task."
+        },
+        "desc": {
+          "name": "Checklist description",
+          "description": "Description of a checklist task."
+        },
+        "isAllDay": {
+          "name": "All day",
+          "description": "Whether the task lasts all day."
+        },
+        "startDate": {
+          "name": "Start date",
+          "description": "Start date and time in 'yyyy-MM-dd HH:mm:ss' format."
+        },
+        "dueDate": {
+          "name": "Due date",
+          "description": "Due date and time in 'yyyy-MM-dd HH:mm:ss' format."
+        },
+        "timeZone": {
+          "name": "Time zone",
+          "description": "Time zone of the start and due date. Defaults to the Home Assistant time zone."
+        },
+        "repeatFlag": {
+          "name": "Repeat rule",
+          "description": "Recurrence rule of the task (iCalendar RRULE)."
+        },
+        "reminders": {
+          "name": "Reminders",
+          "description": "Reminder triggers in iCalendar format, for example TRIGGER:P0DT9H0M0S."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "Priority of the task."
+        },
+        "sortOrder": {
+          "name": "Sort order",
+          "description": "Position of the task in its list."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Tags of the task. An empty list removes all tags."
+        },
+        "config_entry_id": {
+          "name": "TickTick account",
+          "description": "Only needed if more than one TickTick account is set up."
+        }
+      }
+    },
+    "complete_task": {
+      "name": "Complete task",
+      "description": "Marks a task in TickTick as completed.",
+      "fields": {
+        "projectId": {
+          "name": "List ID",
+          "description": "ID of the TickTick list (project), shown in the project_id attribute of the list's sensor."
+        },
+        "taskId": {
+          "name": "Task ID",
+          "description": "ID of the task in TickTick."
+        },
+        "config_entry_id": {
+          "name": "TickTick account",
+          "description": "Only needed if more than one TickTick account is set up."
+        }
+      }
+    },
+    "complete_subtask": {
+      "name": "Complete checklist item",
+      "description": "Marks one checklist item (sub-task) of a task as completed.",
+      "fields": {
+        "projectId": {
+          "name": "List ID",
+          "description": "ID of the TickTick list (project), shown in the project_id attribute of the list's sensor."
+        },
+        "taskId": {
+          "name": "Task ID",
+          "description": "ID of the task in TickTick."
+        },
+        "itemId": {
+          "name": "Checklist item ID",
+          "description": "ID of the checklist item (sub-task) to complete."
+        },
+        "config_entry_id": {
+          "name": "TickTick account",
+          "description": "Only needed if more than one TickTick account is set up."
+        }
+      }
+    },
+    "delete_task": {
+      "name": "Delete task",
+      "description": "Deletes a task in TickTick.",
+      "fields": {
+        "projectId": {
+          "name": "List ID",
+          "description": "ID of the TickTick list (project), shown in the project_id attribute of the list's sensor."
+        },
+        "taskId": {
+          "name": "Task ID",
+          "description": "ID of the task in TickTick."
+        },
+        "config_entry_id": {
+          "name": "TickTick account",
+          "description": "Only needed if more than one TickTick account is set up."
+        }
+      }
+    },
+    "get_projects": {
+      "name": "Get lists",
+      "description": "Returns all TickTick lists (projects).",
+      "fields": {
+        "config_entry_id": {
+          "name": "TickTick account",
+          "description": "Only needed if more than one TickTick account is set up."
+        }
+      }
+    }
+  }
 }

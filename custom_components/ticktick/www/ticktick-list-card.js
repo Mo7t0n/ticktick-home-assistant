@@ -2536,4 +2536,14 @@ window.customCards.push({
   // there's no hass.locale to read - the browser's own language is the
   // best available signal for this one description string.
   description: t("cardDescription", typeof navigator !== "undefined" ? navigator.language : undefined),
+  documentationURL: "https://github.com/Mo7t0n/ticktick-home-assistant",
+  // Offered in the card picker (Home Assistant 2026.6+) when one of this
+  // integration's list sensors is selected - recognised by the attributes
+  // only those sensors carry, so other sensors never get the suggestion.
+  getEntitySuggestion: (hass, entityId) => {
+    if (!entityId.startsWith("sensor.")) return null;
+    const attributes = hass?.states?.[entityId]?.attributes;
+    if (!attributes?.project_id || !Array.isArray(attributes.items)) return null;
+    return { config: { type: "custom:ticktick-list-card", entity: entityId } };
+  },
 });

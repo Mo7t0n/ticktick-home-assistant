@@ -1,348 +1,214 @@
 get_task:
-  name: Get Task
-  description: "Returns a task by Project ID and Task ID from TickTick."
   fields:
     projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
       required: true
       example: 6987a8plg0rad90bc38b672f
       selector:
-        text: null
+        text:
     taskId:
-      name: Task ID
-      description: ID of the task in TickTick.
       required: true
       example: 63b7bebb91c0a5474805fcd4
       selector:
-        text: null
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ticktick
 create_task:
-  name: Create Task
-  description: "Creates a task in TickTick."
   fields:
     projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
       required: true
       example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-    title:
-      name: Title
-      description: "Task title."
-      required: true
-      example: To buy a cofee
-      selector:
-        text: null
-    content:
-      name: Content
-      description: "Task content."
-      example: Cofee for the author and for myself.
-      selector:
-        text: null
-    desc:
-      name: Description
-      description: "Description of the checklist."
-      selector:
-        text: null
-    isAllDay:
-      name: Lasts all day
-      description: "Flag indicating Whether the task is all day."
-      selector:
-        boolean: null
-    startDate:
-      name: Start Date
-      description: "Start date and time in 'yyyy-MM-dd HH:mm:ss' format."
-      example: 2024-12-29 03:00:00
-      selector:
-        datetime: {}
-    dueDate:
-      name: Due Date
-      description: "Due date and time in 'yyyy-MM-dd HH:mm:ss' format."
-      example: 2025-01-10T03:00:00
-      selector:
-        datetime: {}
-
-    timeZone:
-      name: Time Zone
-      description: "The time zone in which the time is specified."
-      selector:
-        text: null
-
-    repeatFlag:
-      name: Repeat Flag
-      description: "Recurring rules of the task."
-      selector:
-        text: null
-    reminders:
-      name: Reminders
-      description: "Reminders triggers for a task in iCalendar format i.e TRIGGER:P0DT9H0M0S"
-      example: "TRIGGER:P0DT9H0M0S"
       selector:
         text:
-          multiple: true
-    priority:
-      name: Priority
-      description: "The priority of the task."
-      selector:
-        select:
-          options:
-            - LOW
-            - MEDIUM
-            - HIGH
-    sortOrder:
-      name: Sort Order
-      description: "The order of the task."
-      selector:
-        number:
-          min: 0
-          max: 1000
-    tags:
-      name: Tags
-      description: "Tags to assign to the task."
-      example: "work"
+    title:
+      required: true
+      example: Buy coffee
       selector:
         text:
-          multiple: true
-complete_task:
-  name: Complete Task
-  description: "Sets a task as done, completes a task in TickTick"
-  fields:
-    projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
-      required: true
-      example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-    taskId:
-      name: Task ID
-      description: ID of the task in TickTick.
-      required: true
-      example: 63b7bebb91c0a5474805fcd4
-      selector:
-        text: null
-delete_task:
-  name: Delete Task
-  description: "Deletes a task from TickTick"
-  fields:
-    projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
-      required: true
-      example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-    taskId:
-      name: Task ID
-      description: ID of the task in TickTick.
-      required: true
-      example: 63b7bebb91c0a5474805fcd4
-      selector:
-        text: null
-complete_subtask:
-  name: Complete Checklist Item
-  description: "Completes a single checklist item (subtask) of a task in TickTick. There is no dedicated API for this: the task is fetched, the item's status is flipped, and the task is written back."
-  fields:
-    projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
-      required: true
-      example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-    taskId:
-      name: Task ID
-      description: ID of the task the checklist item belongs to.
-      required: true
-      example: 63b7bebb91c0a5474805fcd4
-      selector:
-        text: null
-    itemId:
-      name: Checklist Item ID
-      description: ID of the checklist item (subtask) to complete.
-      required: true
-      example: 63b7bebb91c0a5474805fcd5
-      selector:
-        text: null
-get_projects:
-  name: Get Projects
-  description: "Returns a list of your projects basic information from TickTick"
-get_project:
-  name: Get Project
-  description: "Returns a project by Project ID basic information from TickTick"
-  fields:
-    projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
-      required: true
-      example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-get_detailed_project:
-  name: Get Project with tasks
-  description: "Returns a project by Project ID and its tasks information from TickTick"
-  fields:
-    projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
-      required: true
-      example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-create_project:
-  name: Create project
-  description: "Creates a project in TickTick."
-  fields:
-    name:
-      name: Name
-      description: "Name of the project."
-      required: true
-      example: "Shopping list"
-      selector:
-        text: null
-    color:
-      name: Project Color
-      description: "Color of the project"
-      example: "#F18181"
-      selector:
-        text: null
-    sortOrder:
-      name: Sort Order
-      description: "Sort order value of the project."
-      selector:
-        number:
-          min: 0
-          max: 1000
-    viewMode:
-      name: View Mode
-      description: "View mode of the project."
-      selector:
-        select:
-          options:
-            - list
-            - kanban
-            - timeline
-    kind:
-      name: Project Kind
-      description: "Kind of the project."
-      selector:
-        select:
-          options:
-            - TASK
-            - NOTE
-delete_project:
-  name: Delete Project
-  description: "Deletes a project by Project ID from TickTick"
-  fields:
-    projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
-      required: true
-      example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-update_task:
-  name: Update Task
-  description: "Updates an existing task in TickTick. Only provided fields will be updated."
-  fields:
-    projectId:
-      name: Project ID
-      description: ID of the project (list) of tasks in TickTick.
-      required: true
-      example: 6987a8plg0rad90bc38b672f
-      selector:
-        text: null
-    taskId:
-      name: Task ID
-      description: ID of the task in TickTick.
-      required: true
-      example: 63b7bebb91c0a5474805fcd4
-      selector:
-        text: null
-    title:
-      name: Title
-      description: "Task title."
-      required: false
-      example: To buy a coffee
-      selector:
-        text: null
     content:
-      name: Content
-      description: "Task content."
-      required: false
       example: Coffee for the author and for myself.
       selector:
-        text: null
+        text:
+          multiline: true
     desc:
-      name: Description
-      description: "Description of the checklist."
-      required: false
       selector:
-        text: null
+        text:
     isAllDay:
-      name: Lasts all day
-      description: "Flag indicating Whether the task is all day."
-      required: false
       selector:
-        boolean: null
+        boolean:
     startDate:
-      name: Start Date
-      description: "Start date and time in 'yyyy-MM-dd HH:mm:ss' format."
-      required: false
-      example: 2024-12-29 03:00:00
+      example: '2024-12-29 03:00:00'
       selector:
         datetime: {}
     dueDate:
-      name: Due Date
-      description: "Due date and time in 'yyyy-MM-dd HH:mm:ss' format."
-      required: false
-      example: 2025-01-10T03:00:00
+      example: '2025-01-10 03:00:00'
       selector:
         datetime: {}
     timeZone:
-      name: Time Zone
-      description: "The time zone in which the time is specified."
-      required: false
+      example: Europe/Berlin
       selector:
-        text: null
+        text:
     repeatFlag:
-      name: Repeat Flag
-      description: "Recurring rules of the task."
-      required: false
+      example: RRULE:FREQ=DAILY;INTERVAL=1
       selector:
-        text: null
+        text:
     reminders:
-      name: Reminders
-      description: "Reminders triggers for a task in iCalendar format i.e TRIGGER:P0DT9H0M0S"
-      required: false
-      example: "TRIGGER:P0DT9H0M0S"
+      example: TRIGGER:P0DT9H0M0S
       selector:
         text:
           multiple: true
     priority:
-      name: Priority
-      description: "The priority of the task."
-      required: false
       selector:
         select:
           options:
-            - LOW
-            - MEDIUM
-            - HIGH
+          - NONE
+          - LOW
+          - MEDIUM
+          - HIGH
+          translation_key: priority
     sortOrder:
-      name: Sort Order
-      description: "The order of the task."
-      required: false
       selector:
         number:
           min: 0
           max: 1000
+          mode: box
     tags:
-      name: Tags
-      description: "Tags to assign to the task."
-      required: false
-      example: "work"
+      example: work
       selector:
         text:
           multiple: true
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ticktick
+update_task:
+  fields:
+    projectId:
+      required: true
+      example: 6987a8plg0rad90bc38b672f
+      selector:
+        text:
+    taskId:
+      required: true
+      example: 63b7bebb91c0a5474805fcd4
+      selector:
+        text:
+    title:
+      example: Buy coffee
+      selector:
+        text:
+    content:
+      example: Coffee for the author and for myself.
+      selector:
+        text:
+          multiline: true
+    desc:
+      selector:
+        text:
+    isAllDay:
+      selector:
+        boolean:
+    startDate:
+      example: '2024-12-29 03:00:00'
+      selector:
+        datetime: {}
+    dueDate:
+      example: '2025-01-10 03:00:00'
+      selector:
+        datetime: {}
+    timeZone:
+      example: Europe/Berlin
+      selector:
+        text:
+    repeatFlag:
+      example: RRULE:FREQ=DAILY;INTERVAL=1
+      selector:
+        text:
+    reminders:
+      example: TRIGGER:P0DT9H0M0S
+      selector:
+        text:
+          multiple: true
+    priority:
+      selector:
+        select:
+          options:
+          - NONE
+          - LOW
+          - MEDIUM
+          - HIGH
+          translation_key: priority
+    sortOrder:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          mode: box
+    tags:
+      example: work
+      selector:
+        text:
+          multiple: true
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ticktick
+complete_task:
+  fields:
+    projectId:
+      required: true
+      example: 6987a8plg0rad90bc38b672f
+      selector:
+        text:
+    taskId:
+      required: true
+      example: 63b7bebb91c0a5474805fcd4
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ticktick
+complete_subtask:
+  fields:
+    projectId:
+      required: true
+      example: 6987a8plg0rad90bc38b672f
+      selector:
+        text:
+    taskId:
+      required: true
+      example: 63b7bebb91c0a5474805fcd4
+      selector:
+        text:
+    itemId:
+      required: true
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ticktick
+delete_task:
+  fields:
+    projectId:
+      required: true
+      example: 6987a8plg0rad90bc38b672f
+      selector:
+        text:
+    taskId:
+      required: true
+      example: 63b7bebb91c0a5474805fcd4
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ticktick
+get_projects:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: ticktick

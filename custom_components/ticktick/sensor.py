@@ -1,36 +1,50 @@
+"""Sensors exposing TickTick lists and their items."""
+
+from __future__ import annotations
+
 from datetime import datetime
-import logging
 from typing import Any
 
-from custom_components.ticktick.coordinator import TickTickCoordinator
-from custom_components.ticktick.ticktick_api_python.models.check_list_item import (
-    CheckListItem,
-)
-from custom_components.ticktick.ticktick_api_python.models.project import Kind
-from custom_components.ticktick.ticktick_api_python.models.task import Task
-
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
+from .coordinator import TickTickConfigEntry, TickTickCoordinator
+from .entity import TickTickEntity
+from .ticktick_api_python.models.check_list_item import CheckListItem
+from .ticktick_api_python.models.project import Kind
+from .ticktick_api_python.models.task import Task
 
-_LOGGER = logging.getLogger(__name__)
+# Entities only read the coordinator's data, they never poll on their own.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: TickTickConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the TickTick sensor platform config entry."""
-    coordinator: TickTickCoordinator = hass.data[DOMAIN][entry.entry_id]
-    projects = await coordinator.async_get_projects()
-    _LOGGER.debug("TickTick sensor platform: %d project(s) found", len(projects))
-    async_add_entities(
-        TickTickListSensor(coordinator, entry.entry_id, project.id, project.name)
-        for project in projects
-    )
+    """Set up one sensor per TickTick list, including lists added later."""
+    coordinator = entry.runtime_data.coordinator
+    known: set[str] = set()
+
+    @callback
+    def _async_add_new_lists() -> None:
+        if coordinator.last_update_success:
+            # Lists deleted in TickTick lose their entities (see
+            # _async_sync_devices); forget them so they come back if the
+            # list is restored.
+            known.intersection_update(coordinator.data or {})
+        new_ids = set(coordinator.data or {}) - known
+        if not new_ids:
+            return
+        known.update(new_ids)
+        async_add_entities(
+            TickTickListSensor(coordinator, project_id) for project_id in new_ids
+        )
+
+    _async_add_new_lists()
+    entry.async_on_unload(coordinator.async_add_listener(_async_add_new_lists))
 
 
 def _iso(value: datetime | str | None) -> str | None:
@@ -71,59 +85,46 @@ def _serialize_task(task: Task) -> dict[str, Any]:
     }
 
 
-class TickTickListSensor(CoordinatorEntity[TickTickCoordinator], SensorEntity):
-    """A sensor exposing a TickTick list (task or note) and its items."""
+class TickTickListSensor(TickTickEntity, SensorEntity):
+    """A sensor exposing a TickTick list (task or note) and its items.
+
+    The state is the number of open items, the items themselves are in the
+    `items` attribute (used by the bundled dashboard card).
+    """
 
     _attr_native_unit_of_measurement = "items"
+    # The item list can get large and changes all the time, keeping it in
+    # the recorder database only costs space.
+    _unrecorded_attributes = frozenset({"items"})
 
-    def __init__(
-        self,
-        coordinator: TickTickCoordinator,
-        config_entry_id: str,
-        project_id: str,
-        project_name: str,
-    ) -> None:
+    def __init__(self, coordinator: TickTickCoordinator, project_id: str) -> None:
         """Initialize TickTickListSensor."""
-        super().__init__(coordinator=coordinator)
-        self._project_id = project_id
-        self._attr_unique_id = f"{config_entry_id}-{project_id}-list"
-        self._attr_name = project_name
-        self._attr_native_value = 0
-        self._attr_extra_state_attributes = {}
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
-
-        projects_with_tasks = self.coordinator.data
-        project_with_tasks = next(
-            (
-                p
-                for p in (projects_with_tasks or [])
-                if p.project.id == self._project_id
-            ),
-            None,
+        super().__init__(coordinator, project_id)
+        # Unchanged from earlier versions, so existing entities keep their
+        # entity IDs and history.
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}-{project_id}-list"
+        self._attr_translation_key = (
+            "note_list"
+            if coordinator.data[project_id].project.kind == Kind.NOTE
+            else "task_list"
         )
 
-        if project_with_tasks is not None:
-            tasks = project_with_tasks.tasks or []
-            project = project_with_tasks.project
-            self._attr_icon = (
-                "mdi:note-text-outline"
-                if project.kind == Kind.NOTE
-                else "mdi:checkbox-marked-circle-outline"
-            )
-            self._attr_native_value = len(tasks)
-            self._attr_extra_state_attributes = {
-                "project_id": project.id,
-                "project_kind": project.kind.value if project.kind else Kind.TASK.value,
-                "project_color": project.color,
-                "items": [_serialize_task(task) for task in tasks],
-            }
+    @property
+    def native_value(self) -> int | None:
+        """Return the number of open items in the list."""
+        if (project_with_tasks := self.project_with_tasks) is None:
+            return None
+        return len(project_with_tasks.tasks or [])
 
-        super()._handle_coordinator_update()
-
-    async def async_added_to_hass(self) -> None:
-        """When entity is added to hass update state from existing coordinator data."""
-        await super().async_added_to_hass()
-        self._handle_coordinator_update()
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the list's metadata and items."""
+        if (project_with_tasks := self.project_with_tasks) is None:
+            return None
+        project = project_with_tasks.project
+        return {
+            "project_id": project.id,
+            "project_kind": project.kind.value if project.kind else Kind.TASK.value,
+            "project_color": project.color,
+            "items": [_serialize_task(task) for task in project_with_tasks.tasks or []],
+        }

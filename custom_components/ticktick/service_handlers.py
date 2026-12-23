@@ -1,53 +1,173 @@
-"""Service Handlers for TickTick Integration."""
+"""Actions (services) of the TickTick integration."""
+
+from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from datetime import datetime
 import logging
 import time
-from typing import Any, TypeVar
-from zoneinfo import ZoneInfo
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from custom_components.ticktick.ticktick_api_python.models.check_list_item import (
-    TaskStatus,
-)
-from custom_components.ticktick.ticktick_api_python.models.task import (
-    Task,
-    TaskPriority,
-)
-
-from homeassistant.core import ServiceCall
-from homeassistant.exceptions import HomeAssistantError
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
-from .const import ITEM_ID, PROJECT_ID, TASK_ID
+from .const import CONF_CONFIG_ENTRY_ID, DOMAIN, ITEM_ID, PROJECT_ID, TASK_ID
+from .coordinator import TickTickConfigEntry
+from .ticktick_api_python.models.check_list_item import TaskStatus
+from .ticktick_api_python.models.task import Task, TaskPriority
 from .ticktick_api_python.ticktick_api import TickTickAPIClient
 
 _LOGGER = logging.getLogger(__name__)
 
+type ClientGetter = Callable[[ServiceCall], TickTickAPIClient]
+type ServiceHandler = Callable[[ServiceCall], Awaitable[dict[str, Any]]]
+
+# Values are validated loosely on purpose: the handlers below already accept
+# several shapes (a single tag or a list, a priority name or number, ...),
+# and automations written for earlier versions must keep working.
+_ENTRY = {vol.Optional(CONF_CONFIG_ENTRY_ID): cv.string}
+_TASK_REF = {vol.Required(PROJECT_ID): cv.string, vol.Required(TASK_ID): cv.string}
+_STRING_OR_NONE = vol.Any(None, cv.string)
+_TASK_FIELDS = {
+    vol.Optional("content"): _STRING_OR_NONE,
+    vol.Optional("desc"): _STRING_OR_NONE,
+    vol.Optional("isAllDay"): vol.Any(None, cv.boolean),
+    vol.Optional("startDate"): vol.Any(None, datetime, cv.string),
+    vol.Optional("dueDate"): vol.Any(None, datetime, cv.string),
+    vol.Optional("timeZone"): _STRING_OR_NONE,
+    vol.Optional("repeatFlag"): _STRING_OR_NONE,
+    vol.Optional("reminders"): vol.Any(None, cv.string, [cv.string]),
+    vol.Optional("priority"): vol.Any(None, int, cv.string),
+    vol.Optional("sortOrder"): vol.Any(None, vol.Coerce(int)),
+    vol.Optional("tags"): vol.Any(None, cv.string, [cv.string]),
+}
+
+SERVICE_SCHEMAS: dict[str, vol.Schema] = {
+    "get_task": vol.Schema({**_ENTRY, **_TASK_REF}),
+    "create_task": vol.Schema(
+        {
+            **_ENTRY,
+            vol.Required(PROJECT_ID): cv.string,
+            vol.Required("title"): cv.string,
+            **_TASK_FIELDS,
+        }
+    ),
+    "update_task": vol.Schema(
+        {
+            **_ENTRY,
+            **_TASK_REF,
+            vol.Optional("title"): cv.string,
+            **_TASK_FIELDS,
+        }
+    ),
+    "complete_task": vol.Schema({**_ENTRY, **_TASK_REF}),
+    "delete_task": vol.Schema({**_ENTRY, **_TASK_REF}),
+    "complete_subtask": vol.Schema(
+        {**_ENTRY, **_TASK_REF, vol.Required(ITEM_ID): cv.string}
+    ),
+    "get_projects": vol.Schema(_ENTRY),
+}
+
+
+@callback
+def async_setup_services(hass: HomeAssistant) -> None:
+    """Register the TickTick actions.
+
+    They are registered once for the integration (not per config entry), so
+    automations and scripts using them validate even while TickTick isn't
+    loaded; calling one then raises a clear error instead.
+    """
+
+    def get_client(call: ServiceCall) -> TickTickAPIClient:
+        return _async_get_entry(hass, call).runtime_data.client
+
+    handlers: dict[str, tuple[ServiceHandler, SupportsResponse]] = {
+        "get_task": (handle_get_task(get_client), SupportsResponse.ONLY),
+        "create_task": (handle_create_task(get_client), SupportsResponse.ONLY),
+        "complete_task": (handle_complete_task(get_client), SupportsResponse.OPTIONAL),
+        "delete_task": (handle_delete_task(get_client), SupportsResponse.OPTIONAL),
+        "complete_subtask": (
+            handle_complete_subtask(get_client),
+            SupportsResponse.OPTIONAL,
+        ),
+        "update_task": (handle_update_task(get_client), SupportsResponse.OPTIONAL),
+        "get_projects": (handle_get_projects(get_client), SupportsResponse.ONLY),
+    }
+    for service, (handler, supports_response) in handlers.items():
+        hass.services.async_register(
+            DOMAIN,
+            service,
+            handler,
+            schema=SERVICE_SCHEMAS[service],
+            supports_response=supports_response,
+        )
+
+
+@callback
+def _async_get_entry(hass: HomeAssistant, call: ServiceCall) -> TickTickConfigEntry:
+    """Return the loaded config entry an action call is meant for."""
+    if entry_id := call.data.get(CONF_CONFIG_ENTRY_ID):
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="entry_not_found",
+                translation_placeholders={"entry_id": entry_id},
+            )
+        entries = [entry]
+    else:
+        entries = hass.config_entries.async_entries(DOMAIN)
+
+    loaded = [entry for entry in entries if entry.state is ConfigEntryState.LOADED]
+    if not loaded:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="not_loaded"
+        )
+    if len(loaded) > 1:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="multiple_entries"
+        )
+    return loaded[0]
+
+
+def _service_error(err: Exception) -> HomeAssistantError:
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="service_failed",
+        translation_placeholders={"error": str(err)},
+    )
+
 
 # === Task Scope ===
-async def handle_get_task(client: TickTickAPIClient) -> Callable:
+def handle_get_task(get_client: ClientGetter) -> ServiceHandler:
     """Return a handler function for the 'get_task' endpoint."""
-    return await _create_handler(client.get_task, PROJECT_ID, TASK_ID)
+    return _create_handler(get_client, "get_task", PROJECT_ID, TASK_ID)
 
 
-async def handle_create_task(client: TickTickAPIClient) -> Callable:
+def handle_create_task(get_client: ClientGetter) -> ServiceHandler:
     """Return a handler function for the 'create_task' endpoint."""
-    return await _create_handler(client.create_task, *(Task.get_arg_names()), type=Task)
+    return _create_handler(
+        get_client, "create_task", *(Task.get_arg_names()), as_task=True
+    )
 
 
-async def handle_complete_task(client: TickTickAPIClient) -> Callable:
+def handle_complete_task(get_client: ClientGetter) -> ServiceHandler:
     """Return a handler function for the 'complete_task' endpoint."""
-    return await _create_handler(client.complete_task, PROJECT_ID, TASK_ID)
+    return _create_handler(get_client, "complete_task", PROJECT_ID, TASK_ID)
 
 
-async def handle_delete_task(client: TickTickAPIClient) -> Callable:
+def handle_delete_task(get_client: ClientGetter) -> ServiceHandler:
     """Return a handler function for the 'delete_task' endpoint."""
-    return await _create_handler(client.delete_task, PROJECT_ID, TASK_ID)
+    return _create_handler(get_client, "delete_task", PROJECT_ID, TASK_ID)
 
 
-async def handle_complete_subtask(client: TickTickAPIClient) -> Callable:
+def handle_complete_subtask(get_client: ClientGetter) -> ServiceHandler:
     """Return a handler function that completes one checklist item of a task.
 
     TickTick's API has no endpoint for completing a single checklist item -
@@ -77,14 +197,10 @@ async def handle_complete_subtask(client: TickTickAPIClient) -> Callable:
 
     async def handler(call: ServiceCall) -> dict[str, Any]:
         """Handle the complete_subtask service call."""
-        project_id = call.data.get(PROJECT_ID)
-        task_id = call.data.get(TASK_ID)
-        item_id = call.data.get(ITEM_ID)
-
-        if not project_id or not task_id or not item_id:
-            raise HomeAssistantError(
-                f"{PROJECT_ID}, {TASK_ID} and {ITEM_ID} are all required"
-            )
+        client = get_client(call)
+        project_id = call.data[PROJECT_ID]
+        task_id = call.data[TASK_ID]
+        item_id = call.data[ITEM_ID]
 
         lock = task_locks.setdefault(task_id, asyncio.Lock())
         async with lock:
@@ -129,23 +245,19 @@ async def handle_complete_subtask(client: TickTickAPIClient) -> Callable:
                 # keep building on a snapshot we're no longer sure about.
                 task_cache.pop(task_id, None)
                 _LOGGER.exception("Failed to complete checklist item")
-                raise HomeAssistantError(str(e)) from e
+                raise _service_error(e) from e
 
     return handler
 
 
-async def handle_update_task(client: TickTickAPIClient) -> Callable:
+def handle_update_task(get_client: ClientGetter) -> ServiceHandler:
     """Return a handler function for the 'update_task' endpoint."""
 
     async def handler(call: ServiceCall) -> dict[str, Any]:
         """Handle the update_task service call."""
-        project_id = call.data.get(PROJECT_ID)
-        task_id = call.data.get(TASK_ID)
-
-        if not project_id or not task_id:
-            raise HomeAssistantError(
-                f"{PROJECT_ID} and {TASK_ID} are both required"
-            )
+        client = get_client(call)
+        project_id = call.data[PROJECT_ID]
+        task_id = call.data[TASK_ID]
 
         try:
             existing_task_response = await client.get_task(
@@ -209,7 +321,9 @@ async def handle_update_task(client: TickTickAPIClient) -> Callable:
                     try:
                         existing_task.priority = TaskPriority[priority]
                     except KeyError:
-                        _LOGGER.warning("Invalid priority value: %s. Ignoring.", priority)
+                        _LOGGER.warning(
+                            "Invalid priority value: %s. Ignoring.", priority
+                        )
                 else:
                     existing_task.priority = priority
 
@@ -229,34 +343,32 @@ async def handle_update_task(client: TickTickAPIClient) -> Callable:
             raise
         except Exception as e:  # noqa: BLE001
             _LOGGER.exception("Failed to update task")
-            raise HomeAssistantError(str(e)) from e
+            raise _service_error(e) from e
 
     return handler
 
 
 # === Project Scope ===
-async def handle_get_projects(client: TickTickAPIClient) -> Callable:
+def handle_get_projects(get_client: ClientGetter) -> ServiceHandler:
     """Return a handler function for the 'get_projects' endpoint."""
-    return await _create_handler(client.get_projects)
+    return _create_handler(get_client, "get_projects")
 
 
-T = TypeVar("T")
-
-
-async def _create_handler(
-    client_method: Callable[..., Awaitable[Any]],
+def _create_handler(
+    get_client: ClientGetter,
+    method_name: str,
     *arg_names: str,
-    type: type[T] | None = None,
-) -> Callable:
+    as_task: bool = False,
+) -> ServiceHandler:
     """Create a reusable handler function for TickTick API endpoints."""
 
     async def handler(call: ServiceCall) -> dict[str, Any]:
         """Return a generic handler for TickTick API endpoints."""
-
+        client_method = getattr(get_client(call), method_name)
         args = {arg: call.data.get(arg) for arg in arg_names}
         try:
             response = None
-            if type == Task:
+            if as_task:
                 if "dueDate" in args and isinstance(args["dueDate"], str):
                     args["dueDate"] = _sanitize_date(args["dueDate"], args["timeZone"])
                 if "startDate" in args and isinstance(args["startDate"], str):
@@ -268,29 +380,48 @@ async def _create_handler(
                         args["priority"] = TaskPriority[args["priority"]]
                     except Exception:
                         args["priority"] = None
-                instance = type(**args)
+                for list_field in ("tags", "reminders"):
+                    if isinstance(args.get(list_field), str):
+                        args[list_field] = [args[list_field]]
+                instance = Task(**args)
                 response = await client_method(instance, returnAsJson=True)
             else:
                 response = await client_method(**args, returnAsJson=True)
 
             return {"data": response}  # noqa: TRY300
+        except HomeAssistantError:
+            raise
         except Exception as e:  # noqa: BLE001
             # Raise instead of returning {"error": ...}: a caught-and-returned
             # error still looks like a successful service call to callers
             # (e.g. the bundled dashboard card's hass.callService(...).catch()
             # never fires), silently hiding failures like a failed complete_task.
             _LOGGER.exception("TickTick service call failed")
-            raise HomeAssistantError(str(e)) from e
+            raise _service_error(e) from e
 
     return handler
 
 
 def _sanitize_date(date: str, timeZone: str | None) -> str:
     """Sanitize a date string to the format expected by TickTick API."""
-    naive_dt = datetime.strptime(date, "%Y-%m-%d %H:%M:%S")
+    try:
+        naive_dt = datetime.strptime(date, "%Y-%m-%d %H:%M:%S")
+    except ValueError as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_date",
+            translation_placeholders={"value": date},
+        ) from err
 
     if timeZone:
-        zone_info = ZoneInfo(timeZone)
+        try:
+            zone_info = ZoneInfo(timeZone)
+        except (ZoneInfoNotFoundError, ValueError) as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_time_zone",
+                translation_placeholders={"value": timeZone},
+            ) from err
     else:
         zone_info = dt_util.get_default_time_zone()
 

@@ -1,92 +1,137 @@
-"""The TickTick Integration integration."""
+"""The TickTick integration."""
 
 from __future__ import annotations
 
-import datetime
 import logging
 from pathlib import Path
 
 from aiohttp import web
-
 from homeassistant.components.frontend import add_extra_js_url
-from homeassistant.components.http import (
-    HomeAssistantView,
-    StaticPathConfig,
-    async_import_module,
-)
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, SupportsResponse
-from homeassistant.helpers import aiohttp_client
-
-from . import api
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES, DOMAIN
-from .coordinator import TickTickCoordinator
-from .link_preview import TickTickLinkPreviewView
-from .service_handlers import (
-    handle_complete_subtask,
-    handle_complete_task,
-    handle_create_task,
-    handle_delete_task,
-    handle_get_projects,
-    handle_get_task,
-    handle_update_task,
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import (
+    aiohttp_client,
+    config_entry_oauth2_flow,
 )
-from .ticktick_api_python.ticktick_api import TickTickAPIClient
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
-type TickTickConfigEntry = ConfigEntry[api.AsyncConfigEntryAuth]
+from .api import AsyncConfigEntryAuth
+from .const import DOMAIN
+from .coordinator import TickTickConfigEntry, TickTickCoordinator, TickTickRuntimeData
+from .link_preview import TickTickLinkPreviewView
+from .service_handlers import async_setup_services
+from .ticktick_api_python.ticktick_api import TickTickAPIClient
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.TODO, Platform.SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+PLATFORMS = [Platform.SENSOR, Platform.TODO]
 
 CARD_URL_PATH = "/ticktick_files"
 CARD_JS_URL = f"{CARD_URL_PATH}/ticktick-list-card.js"
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Set up the TickTick actions and the bundled dashboard card."""
+    async_setup_services(hass)
+    await register_frontend_card(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: TickTickConfigEntry) -> bool:
-    """Set up TickTick Integration from a config entry."""
-
-    config_entry_oauth2_flow = await async_import_module(
-        hass, "homeassistant.helpers.config_entry_oauth2_flow"
-    )
-
+    """Set up TickTick from a config entry."""
+    # Since Home Assistant 2026.10 the OAuth2 helper raises config entry
+    # exceptions itself (ConfigEntryNotReady when TickTick or the internet is
+    # unreachable, ConfigEntryAuthFailed when the token is no longer
+    # accepted), so neither call needs its own error handling here.
     implementation = (
         await config_entry_oauth2_flow.async_get_config_entry_implementation(
             hass, entry
         )
     )
+    oauth_session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
+    await oauth_session.async_ensure_token_valid()
 
-    session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
+    auth = AsyncConfigEntryAuth(oauth_session)
+    client = TickTickAPIClient(
+        auth.async_get_access_token, aiohttp_client.async_get_clientsession(hass)
+    )
+    coordinator = TickTickCoordinator(hass, entry, client)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = TickTickRuntimeData(client=client, coordinator=coordinator)
 
-    # Using an aiohttp-based API lib
-    aiohttp_session = aiohttp_client.async_get_clientsession(hass)
-    entry.runtime_data = api.AsyncConfigEntryAuth(aiohttp_session, session)
-    access_token = await entry.runtime_data.async_get_access_token()
-
-    tickTickApiClient = TickTickAPIClient(access_token, aiohttp_session)
-
-    await register_coordiantor(hass, tickTickApiClient, entry, access_token)
-    _LOGGER.debug("TickTick: coordinator registered")
-    await register_services(hass, tickTickApiClient)
-    _LOGGER.debug("TickTick: services registered")
-    await register_frontend_card(hass)
-    _LOGGER.debug("TickTick: frontend card registered")
+    entry.async_on_unload(
+        coordinator.async_add_listener(
+            _async_sync_devices_callback(hass, entry, coordinator)
+        )
+    )
+    _async_sync_devices(hass, entry, coordinator)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    _LOGGER.debug("TickTick: platforms forwarded: %s", PLATFORMS)
-
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: TickTickConfigEntry) -> bool:
     """Unload a TickTick config entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id)
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
-    return unload_ok
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: TickTickConfigEntry, device_entry: dr.DeviceEntry
+) -> bool:
+    """Allow removing a list's device once the list no longer exists in TickTick."""
+    project_ids = set(entry.runtime_data.coordinator.data or {})
+    return not any(
+        identifier[0] == DOMAIN and identifier[1] in project_ids
+        for identifier in device_entry.identifiers
+    )
+
+
+def _async_sync_devices_callback(
+    hass: HomeAssistant, entry: TickTickConfigEntry, coordinator: TickTickCoordinator
+):
+    @callback
+    def _listener() -> None:
+        _async_sync_devices(hass, entry, coordinator)
+
+    return _listener
+
+
+@callback
+def _async_sync_devices(
+    hass: HomeAssistant, entry: TickTickConfigEntry, coordinator: TickTickCoordinator
+) -> None:
+    """Keep the list devices in step with the lists that exist in TickTick.
+
+    Renames a device when its list was renamed in TickTick, and removes the
+    device (and with it its entities) when the list was deleted or archived.
+    """
+    if not coordinator.last_update_success or coordinator.data is None:
+        # A failed update says nothing about which lists still exist.
+        return
+    device_registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
+        project_id = next(
+            (ident[1] for ident in device.identifiers if ident[0] == DOMAIN), None
+        )
+        if project_id is None:
+            continue
+        project_with_tasks = coordinator.data.get(project_id)
+        if project_with_tasks is None:
+            _LOGGER.debug("TickTick list %s is gone, removing its device", project_id)
+            device_registry.async_update_device(
+                device.id, remove_config_entry_id=entry.entry_id
+            )
+        elif device.name != project_with_tasks.project.name:
+            device_registry.async_update_device(
+                device.id, name=project_with_tasks.project.name
+            )
 
 
 class TickTickCardView(HomeAssistantView):
@@ -155,9 +200,12 @@ class TickTickCardView(HomeAssistantView):
 
 
 async def register_frontend_card(hass: HomeAssistant) -> None:
-    """Register the bundled TickTick Lovelace card as a frontend resource."""
-    if hass.data.get(DOMAIN, {}).get("frontend_registered"):
-        return
+    """Register the bundled TickTick Lovelace card as a frontend resource.
+
+    Called once from async_setup, so it runs once per Home Assistant start
+    and not again when a config entry is reloaded (aiohttp refuses to
+    register the same route twice).
+    """
 
     www_path = Path(__file__).parent / "www"
     card_js_path = www_path / "ticktick-list-card.js"
@@ -193,10 +241,11 @@ async def register_frontend_card(hass: HomeAssistant) -> None:
     # ETag, since this URL is baked into either the Lovelace resources
     # collection or index.html (see below) for the whole hass lifetime -
     # picking up a change requires a full HA restart either way (this
-    # function's own frontend_registered guard above already only runs
-    # once per restart), same as any other custom_component code change
+    # function only runs once per restart, from async_setup), same as any other custom_component code change
     # already does.
-    mtime_ns = await hass.async_add_executor_job(lambda: card_js_path.stat().st_mtime_ns)
+    mtime_ns = await hass.async_add_executor_job(
+        lambda: card_js_path.stat().st_mtime_ns
+    )
     versioned_url = f"{CARD_JS_URL}?v={mtime_ns}"
 
     if not await _async_register_lovelace_resource(hass, versioned_url):
@@ -266,80 +315,3 @@ async def _async_register_lovelace_resource(hass: HomeAssistant, url: str) -> bo
             existing["id"], {"res_type": "module", "url": url}
         )
     return True
-
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN]["frontend_registered"] = True
-
-
-async def register_coordiantor(
-    hass: HomeAssistant,
-    tickTickApiClient: TickTickAPIClient,
-    entry: TickTickConfigEntry,
-    access_token: str,
-) -> None:
-    """Register Coordinator for TickTick Todo Entity."""
-    scan_interval_minutes = entry.options.get(
-        CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES
-    )
-    scan_interval = datetime.timedelta(minutes=scan_interval_minutes)
-    coordinator = TickTickCoordinator(
-        hass, _LOGGER, entry, scan_interval, tickTickApiClient, access_token
-    )
-    await coordinator.async_config_entry_first_refresh()
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = coordinator
-
-
-async def register_services(
-    hass: HomeAssistant, tickTickApiClient: TickTickAPIClient
-) -> None:
-    """Register TickTick services."""
-
-    hass.services.async_register(
-        DOMAIN,
-        "get_task",
-        await handle_get_task(tickTickApiClient),
-        supports_response=SupportsResponse.ONLY,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        "create_task",
-        await handle_create_task(tickTickApiClient),
-        supports_response=SupportsResponse.ONLY,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        "complete_task",
-        await handle_complete_task(tickTickApiClient),
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        "delete_task",
-        await handle_delete_task(tickTickApiClient),
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        "complete_subtask",
-        await handle_complete_subtask(tickTickApiClient),
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-
-    hass.services.async_register(
-        DOMAIN,
-        "update_task",
-        await handle_update_task(tickTickApiClient),
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-
-    hass.services.async_register(
-        DOMAIN,
-        "get_projects",
-        await handle_get_projects(tickTickApiClient),
-        supports_response=SupportsResponse.ONLY,
-    )
-    # hass.services.async_register(DOMAIN, 'get_project', await handle_my_service)
-    # hass.services.async_register(DOMAIN, 'get_detailed_project', handle_my_service(tickTickApiClient))
-    # hass.services.async_register(DOMAIN, 'delete_project', handle_my_service(tickTickApiClient))
-    # hass.services.async_register(DOMAIN, 'create_project', handle_my_service(tickTickApiClient))
