@@ -1,64 +1,96 @@
 get_task:
+  name: Get task
+  description: Returns a task from TickTick.
   fields:
     projectId:
+      name: List ID
+      description: ID of the TickTick list (project), shown in the project_id attribute of the list's sensor.
       required: true
       example: 6987a8plg0rad90bc38b672f
       selector:
         text:
     taskId:
+      name: Task ID
+      description: ID of the task in TickTick.
       required: true
       example: 63b7bebb91c0a5474805fcd4
       selector:
         text:
     config_entry_id:
+      name: TickTick account
+      description: Only needed if more than one TickTick account is set up.
       selector:
         config_entry:
           integration: ticktick
 create_task:
+  name: Create task
+  description: Creates a task in TickTick.
   fields:
     projectId:
+      name: List ID
+      description: ID of the TickTick list (project), shown in the project_id attribute of the list's sensor.
       required: true
       example: 6987a8plg0rad90bc38b672f
       selector:
         text:
     title:
+      name: Title
+      description: Title of the task.
       required: true
       example: Buy coffee
       selector:
         text:
     content:
+      name: Content
+      description: Content (notes) of the task.
       example: Coffee for the author and for myself.
       selector:
         text:
           multiline: true
     desc:
+      name: Checklist description
+      description: Description of a checklist task.
       selector:
         text:
     isAllDay:
+      name: All day
+      description: Whether the task lasts all day.
       selector:
         boolean:
     startDate:
+      name: Start date
+      description: Start date and time in 'yyyy-MM-dd HH:mm:ss' format.
       example: '2024-12-29 03:00:00'
       selector:
         datetime: {}
     dueDate:
+      name: Due date
+      description: Due date and time in 'yyyy-MM-dd HH:mm:ss' format.
       example: '2025-01-10 03:00:00'
       selector:
         datetime: {}
     timeZone:
+      name: Time zone
+      description: Time zone of the start and due date. Defaults to the Home Assistant time zone.
       example: Europe/Berlin
       selector:
         text:
     repeatFlag:
+      name: Repeat rule
+      description: Recurrence rule of the task (iCalendar RRULE).
       example: RRULE:FREQ=DAILY;INTERVAL=1
       selector:
         text:
     reminders:
+      name: Reminders
+      description: Reminder triggers in iCalendar format, for example TRIGGER:P0DT9H0M0S.
       example: TRIGGER:P0DT9H0M0S
       selector:
         text:
           multiple: true
     priority:
+      name: Priority
+      description: Priority of the task.
       selector:
         select:
           options:
@@ -68,69 +100,101 @@ create_task:
           - high
           translation_key: priority
     sortOrder:
+      name: Sort order
+      description: Position of the task in its list.
       selector:
         number:
           min: 0
           max: 1000
           mode: box
     tags:
+      name: Tags
+      description: Tags of the task. An empty list removes all tags.
       example: work
       selector:
         text:
           multiple: true
     config_entry_id:
+      name: TickTick account
+      description: Only needed if more than one TickTick account is set up.
       selector:
         config_entry:
           integration: ticktick
 update_task:
+  name: Update task
+  description: Updates a task in TickTick. Only the fields given are changed.
   fields:
     projectId:
+      name: List ID
+      description: ID of the TickTick list (project), shown in the project_id attribute of the list's sensor.
       required: true
       example: 6987a8plg0rad90bc38b672f
       selector:
         text:
     taskId:
+      name: Task ID
+      description: ID of the task in TickTick.
       required: true
       example: 63b7bebb91c0a5474805fcd4
       selector:
         text:
     title:
+      name: Title
+      description: Title of the task.
       example: Buy coffee
       selector:
         text:
     content:
+      name: Content
+      description: Content (notes) of the task.
       example: Coffee for the author and for myself.
       selector:
         text:
           multiline: true
     desc:
+      name: Checklist description
+      description: Description of a checklist task.
       selector:
         text:
     isAllDay:
+      name: All day
+      description: Whether the task lasts all day.
       selector:
         boolean:
     startDate:
+      name: Start date
+      description: Start date and time in 'yyyy-MM-dd HH:mm:ss' format.
       example: '2024-12-29 03:00:00'
       selector:
         datetime: {}
     dueDate:
+      name: Due date
+      description: Due date and time in 'yyyy-MM-dd HH:mm:ss' format.
       example: '2025-01-10 03:00:00'
       selector:
         datetime: {}
     timeZone:
+      name: Time zone
+      description: Time zone of the start and due date. Defaults to the Home Assistant time zone.
       example: Europe/Berlin
       selector:
         text:
     repeatFlag:
+      name: Repeat rule
+      description: Recurrence rule of the task (iCalendar RRULE).
       example: RRULE:FREQ=DAILY;INTERVAL=1
       selector:
         text:
     reminders:
+      name: Reminders
+      description: Reminder triggers in iCalendar format, for example TRIGGER:P0DT9H0M0S.
       example: TRIGGER:P0DT9H0M0S
       selector:
         text:
           multiple: true
     priority:
+      name: Priority
+      description: Priority of the task.
       selector:
         select:
           options:
@@ -140,75 +204,111 @@ update_task:
           - high
           translation_key: priority
     sortOrder:
+      name: Sort order
+      description: Position of the task in its list.
       selector:
         number:
           min: 0
           max: 1000
           mode: box
     tags:
+      name: Tags
+      description: Tags of the task. An empty list removes all tags.
       example: work
       selector:
         text:
           multiple: true
     config_entry_id:
+      name: TickTick account
+      description: Only needed if more than one TickTick account is set up.
       selector:
         config_entry:
           integration: ticktick
 complete_task:
+  name: Complete task
+  description: Marks a task in TickTick as completed.
   fields:
     projectId:
+      name: List ID
+      description: ID of the TickTick list (project), shown in the project_id attribute of the list's sensor.
       required: true
       example: 6987a8plg0rad90bc38b672f
       selector:
         text:
     taskId:
+      name: Task ID
+      description: ID of the task in TickTick.
       required: true
       example: 63b7bebb91c0a5474805fcd4
       selector:
         text:
     config_entry_id:
+      name: TickTick account
+      description: Only needed if more than one TickTick account is set up.
       selector:
         config_entry:
           integration: ticktick
 complete_subtask:
+  name: Complete checklist item
+  description: Marks one checklist item (sub-task) of a task as completed.
   fields:
     projectId:
+      name: List ID
+      description: ID of the TickTick list (project), shown in the project_id attribute of the list's sensor.
       required: true
       example: 6987a8plg0rad90bc38b672f
       selector:
         text:
     taskId:
+      name: Task ID
+      description: ID of the task in TickTick.
       required: true
       example: 63b7bebb91c0a5474805fcd4
       selector:
         text:
     itemId:
+      name: Checklist item ID
+      description: ID of the checklist item (sub-task) to complete.
       required: true
       selector:
         text:
     config_entry_id:
+      name: TickTick account
+      description: Only needed if more than one TickTick account is set up.
       selector:
         config_entry:
           integration: ticktick
 delete_task:
+  name: Delete task
+  description: Deletes a task in TickTick.
   fields:
     projectId:
+      name: List ID
+      description: ID of the TickTick list (project), shown in the project_id attribute of the list's sensor.
       required: true
       example: 6987a8plg0rad90bc38b672f
       selector:
         text:
     taskId:
+      name: Task ID
+      description: ID of the task in TickTick.
       required: true
       example: 63b7bebb91c0a5474805fcd4
       selector:
         text:
     config_entry_id:
+      name: TickTick account
+      description: Only needed if more than one TickTick account is set up.
       selector:
         config_entry:
           integration: ticktick
 get_projects:
+  name: Get lists
+  description: Returns all TickTick lists (projects).
   fields:
     config_entry_id:
+      name: TickTick account
+      description: Only needed if more than one TickTick account is set up.
       selector:
         config_entry:
           integration: ticktick
