@@ -75,7 +75,7 @@ All actions take TickTick IDs. A list's ID is in the `project_id` attribute of i
 | `ticktick.complete_subtask` | `projectId`, `taskId`, `itemId` | – |
 | `ticktick.delete_task` | `projectId`, `taskId` | – |
 
-Dates use the format `yyyy-MM-dd HH:mm:ss` and the Home Assistant time zone unless `timeZone` is given. `priority` is one of `NONE`, `LOW`, `MEDIUM`, `HIGH`.
+Dates use the format `yyyy-MM-dd HH:mm:ss` and the Home Assistant time zone unless `timeZone` is given. `priority` is one of `none`, `low`, `medium`, `high` (upper case works too).
 
 The standard to-do actions (`todo.add_item`, `todo.update_item`, `todo.remove_item`, `todo.get_items`) work on the to-do entities too.
 
@@ -110,7 +110,7 @@ actions:
       projectId: "{{ state_attr('sensor.household', 'project_id') }}"
       title: Take out the bins
       dueDate: "2026-12-28 19:00:00"
-      priority: HIGH
+      priority: high
       tags: [home]
     response_variable: created
   - action: persistent_notification.create

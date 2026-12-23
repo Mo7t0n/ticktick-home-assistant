@@ -42,7 +42,7 @@ async def test_create_task(
             "title": "Butter",
             "dueDate": "2026-12-24 18:00:00",
             "timeZone": "Europe/Berlin",
-            "priority": "HIGH",
+            "priority": "high",
             "tags": "laden",
         },
         blocking=True,

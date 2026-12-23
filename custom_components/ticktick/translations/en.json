@@ -58,10 +58,10 @@
   "selector": {
     "priority": {
       "options": {
-        "NONE": "None",
-        "LOW": "Low",
-        "MEDIUM": "Medium",
-        "HIGH": "High"
+        "none": "None",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
       }
     }
   },
