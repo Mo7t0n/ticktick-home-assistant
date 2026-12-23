@@ -49,10 +49,10 @@
       "message": "In TickTick können nur offene Aufgaben erstellt werden."
     },
     "invalid_date": {
-      "message": "Ungültiges Datum '{value}', nutze das Format yyyy-MM-dd HH:mm:ss."
+      "message": "Ungültiges Datum {value}, nutze das Format yyyy-MM-dd HH:mm:ss."
     },
     "invalid_time_zone": {
-      "message": "Unbekannte Zeitzone '{value}'."
+      "message": "Unbekannte Zeitzone {value}."
     }
   },
   "selector": {
