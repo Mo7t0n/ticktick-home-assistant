@@ -1,0 +1,284 @@
+{
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Authentifizierungsmethode wählen"
+      },
+      "reauth_confirm": {
+        "title": "Erneut bei TickTick anmelden",
+        "description": "TickTick akzeptiert die gespeicherte Anmeldung nicht mehr. Melde dich erneut an, damit deine Listen in Home Assistant bleiben."
+      }
+    },
+    "abort": {
+      "missing_configuration": "Richte zuerst Anwendungs-Zugangsdaten für TickTick ein, siehe Dokumentation."
+    },
+    "create_entry": {
+      "default": "Erfolgreich angemeldet"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Lege fest, wie oft die TickTick-Listen vom Server aktualisiert werden.",
+        "data": {
+          "scan_interval": "Abrufintervall (Minuten)"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "TickTick hat die gespeicherte Anmeldung abgelehnt, bitte melde dich erneut an."
+    },
+    "update_failed": {
+      "message": "Fehler bei der Verbindung mit TickTick: {error}"
+    },
+    "service_failed": {
+      "message": "TickTick-Anfrage fehlgeschlagen: {error}"
+    },
+    "not_loaded": {
+      "message": "Es ist kein TickTick-Konto geladen."
+    },
+    "multiple_entries": {
+      "message": "Es ist mehr als ein TickTick-Konto eingerichtet, wähle eines über das Feld config_entry_id."
+    },
+    "entry_not_found": {
+      "message": "Kein TickTick-Konto mit der Konfigurations-ID {entry_id} gefunden."
+    },
+    "create_completed": {
+      "message": "In TickTick können nur offene Aufgaben erstellt werden."
+    },
+    "invalid_date": {
+      "message": "Ungültiges Datum '{value}', nutze das Format yyyy-MM-dd HH:mm:ss."
+    },
+    "invalid_time_zone": {
+      "message": "Unbekannte Zeitzone '{value}'."
+    }
+  },
+  "selector": {
+    "priority": {
+      "options": {
+        "NONE": "Keine",
+        "LOW": "Niedrig",
+        "MEDIUM": "Mittel",
+        "HIGH": "Hoch"
+      }
+    }
+  },
+  "services": {
+    "get_task": {
+      "name": "Aufgabe abrufen",
+      "description": "Gibt eine Aufgabe aus TickTick zurück.",
+      "fields": {
+        "projectId": {
+          "name": "Listen-ID",
+          "description": "ID der TickTick-Liste (Projekt), steht im Attribut project_id des Sensors der Liste."
+        },
+        "taskId": {
+          "name": "Aufgaben-ID",
+          "description": "ID der Aufgabe in TickTick."
+        },
+        "config_entry_id": {
+          "name": "TickTick-Konto",
+          "description": "Nur nötig, wenn mehr als ein TickTick-Konto eingerichtet ist."
+        }
+      }
+    },
+    "create_task": {
+      "name": "Aufgabe erstellen",
+      "description": "Erstellt eine Aufgabe in TickTick.",
+      "fields": {
+        "projectId": {
+          "name": "Listen-ID",
+          "description": "ID der TickTick-Liste (Projekt), steht im Attribut project_id des Sensors der Liste."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Titel der Aufgabe."
+        },
+        "content": {
+          "name": "Inhalt",
+          "description": "Inhalt (Notizen) der Aufgabe."
+        },
+        "desc": {
+          "name": "Checklisten-Beschreibung",
+          "description": "Beschreibung einer Checklisten-Aufgabe."
+        },
+        "isAllDay": {
+          "name": "Ganztägig",
+          "description": "Ob die Aufgabe den ganzen Tag dauert."
+        },
+        "startDate": {
+          "name": "Startdatum",
+          "description": "Startdatum und -zeit im Format 'yyyy-MM-dd HH:mm:ss'."
+        },
+        "dueDate": {
+          "name": "Fälligkeitsdatum",
+          "description": "Fälligkeitsdatum und -zeit im Format 'yyyy-MM-dd HH:mm:ss'."
+        },
+        "timeZone": {
+          "name": "Zeitzone",
+          "description": "Zeitzone von Start- und Fälligkeitsdatum. Standard ist die Zeitzone von Home Assistant."
+        },
+        "repeatFlag": {
+          "name": "Wiederholungsregel",
+          "description": "Wiederholungsregel der Aufgabe (iCalendar-RRULE)."
+        },
+        "reminders": {
+          "name": "Erinnerungen",
+          "description": "Erinnerungen im iCalendar-Format, zum Beispiel TRIGGER:P0DT9H0M0S."
+        },
+        "priority": {
+          "name": "Priorität",
+          "description": "Priorität der Aufgabe."
+        },
+        "sortOrder": {
+          "name": "Sortierung",
+          "description": "Position der Aufgabe in ihrer Liste."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Tags der Aufgabe. Eine leere Liste entfernt alle Tags."
+        },
+        "config_entry_id": {
+          "name": "TickTick-Konto",
+          "description": "Nur nötig, wenn mehr als ein TickTick-Konto eingerichtet ist."
+        }
+      }
+    },
+    "update_task": {
+      "name": "Aufgabe ändern",
+      "description": "Ändert eine Aufgabe in TickTick. Nur die angegebenen Felder werden geändert.",
+      "fields": {
+        "projectId": {
+          "name": "Listen-ID",
+          "description": "ID der TickTick-Liste (Projekt), steht im Attribut project_id des Sensors der Liste."
+        },
+        "taskId": {
+          "name": "Aufgaben-ID",
+          "description": "ID der Aufgabe in TickTick."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Titel der Aufgabe."
+        },
+        "content": {
+          "name": "Inhalt",
+          "description": "Inhalt (Notizen) der Aufgabe."
+        },
+        "desc": {
+          "name": "Checklisten-Beschreibung",
+          "description": "Beschreibung einer Checklisten-Aufgabe."
+        },
+        "isAllDay": {
+          "name": "Ganztägig",
+          "description": "Ob die Aufgabe den ganzen Tag dauert."
+        },
+        "startDate": {
+          "name": "Startdatum",
+          "description": "Startdatum und -zeit im Format 'yyyy-MM-dd HH:mm:ss'."
+        },
+        "dueDate": {
+          "name": "Fälligkeitsdatum",
+          "description": "Fälligkeitsdatum und -zeit im Format 'yyyy-MM-dd HH:mm:ss'."
+        },
+        "timeZone": {
+          "name": "Zeitzone",
+          "description": "Zeitzone von Start- und Fälligkeitsdatum. Standard ist die Zeitzone von Home Assistant."
+        },
+        "repeatFlag": {
+          "name": "Wiederholungsregel",
+          "description": "Wiederholungsregel der Aufgabe (iCalendar-RRULE)."
+        },
+        "reminders": {
+          "name": "Erinnerungen",
+          "description": "Erinnerungen im iCalendar-Format, zum Beispiel TRIGGER:P0DT9H0M0S."
+        },
+        "priority": {
+          "name": "Priorität",
+          "description": "Priorität der Aufgabe."
+        },
+        "sortOrder": {
+          "name": "Sortierung",
+          "description": "Position der Aufgabe in ihrer Liste."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Tags der Aufgabe. Eine leere Liste entfernt alle Tags."
+        },
+        "config_entry_id": {
+          "name": "TickTick-Konto",
+          "description": "Nur nötig, wenn mehr als ein TickTick-Konto eingerichtet ist."
+        }
+      }
+    },
+    "complete_task": {
+      "name": "Aufgabe erledigen",
+      "description": "Markiert eine Aufgabe in TickTick als erledigt.",
+      "fields": {
+        "projectId": {
+          "name": "Listen-ID",
+          "description": "ID der TickTick-Liste (Projekt), steht im Attribut project_id des Sensors der Liste."
+        },
+        "taskId": {
+          "name": "Aufgaben-ID",
+          "description": "ID der Aufgabe in TickTick."
+        },
+        "config_entry_id": {
+          "name": "TickTick-Konto",
+          "description": "Nur nötig, wenn mehr als ein TickTick-Konto eingerichtet ist."
+        }
+      }
+    },
+    "complete_subtask": {
+      "name": "Checklisten-Eintrag erledigen",
+      "description": "Markiert einen Checklisten-Eintrag (Unteraufgabe) einer Aufgabe als erledigt.",
+      "fields": {
+        "projectId": {
+          "name": "Listen-ID",
+          "description": "ID der TickTick-Liste (Projekt), steht im Attribut project_id des Sensors der Liste."
+        },
+        "taskId": {
+          "name": "Aufgaben-ID",
+          "description": "ID der Aufgabe in TickTick."
+        },
+        "itemId": {
+          "name": "Checklisten-Eintrag-ID",
+          "description": "ID des Checklisten-Eintrags (Unteraufgabe), der erledigt werden soll."
+        },
+        "config_entry_id": {
+          "name": "TickTick-Konto",
+          "description": "Nur nötig, wenn mehr als ein TickTick-Konto eingerichtet ist."
+        }
+      }
+    },
+    "delete_task": {
+      "name": "Aufgabe löschen",
+      "description": "Löscht eine Aufgabe in TickTick.",
+      "fields": {
+        "projectId": {
+          "name": "Listen-ID",
+          "description": "ID der TickTick-Liste (Projekt), steht im Attribut project_id des Sensors der Liste."
+        },
+        "taskId": {
+          "name": "Aufgaben-ID",
+          "description": "ID der Aufgabe in TickTick."
+        },
+        "config_entry_id": {
+          "name": "TickTick-Konto",
+          "description": "Nur nötig, wenn mehr als ein TickTick-Konto eingerichtet ist."
+        }
+      }
+    },
+    "get_projects": {
+      "name": "Listen abrufen",
+      "description": "Gibt alle TickTick-Listen (Projekte) zurück.",
+      "fields": {
+        "config_entry_id": {
+          "name": "TickTick-Konto",
+          "description": "Nur nötig, wenn mehr als ein TickTick-Konto eingerichtet ist."
+        }
+      }
+    }
+  }
+}

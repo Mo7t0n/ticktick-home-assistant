@@ -1,22 +1,40 @@
 {
-    "services": {
-        "get_task": {
-            "service": "mdi:invoice-list"
-        },
-        "create_task": {
-            "service": "mdi:creation"
-        },
-        "complete_task": {
-            "service": "mdi:check-decagram"
-        },
-        "delete_task": {
-            "service": "mdi:delete"
-        },
-        "complete_subtask": {
-            "service": "mdi:checkbox-marked-outline"
-        },
-        "get_projects": {
-            "service": "mdi:list-box"
-        }
+  "entity": {
+    "sensor": {
+      "note_list": {
+        "default": "mdi:note-text-outline"
+      },
+      "task_list": {
+        "default": "mdi:checkbox-marked-circle-outline"
+      }
+    },
+    "todo": {
+      "task_list": {
+        "default": "mdi:checkbox-marked-circle-outline"
+      }
     }
+  },
+  "services": {
+    "complete_subtask": {
+      "service": "mdi:checkbox-marked-outline"
+    },
+    "complete_task": {
+      "service": "mdi:check-decagram"
+    },
+    "create_task": {
+      "service": "mdi:creation"
+    },
+    "delete_task": {
+      "service": "mdi:delete"
+    },
+    "get_projects": {
+      "service": "mdi:list-box"
+    },
+    "get_task": {
+      "service": "mdi:invoice-list"
+    },
+    "update_task": {
+      "service": "mdi:pencil"
+    }
+  }
 }

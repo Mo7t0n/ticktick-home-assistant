@@ -1,11 +1,10 @@
-import asyncio
-from datetime import datetime
-import logging
-from typing import Any
+"""To-do list entities for TickTick task lists."""
 
-from custom_components.ticktick.coordinator import TickTickCoordinator
-from custom_components.ticktick.ticktick_api_python.models.project import Kind
-from custom_components.ticktick.ticktick_api_python.models.task import Task, TaskStatus
+from __future__ import annotations
+
+import asyncio
+import copy
+from datetime import datetime
 
 from homeassistant.components.todo import (
     TodoItem,
@@ -13,28 +12,51 @@ from homeassistant.components.todo import (
     TodoListEntity,
     TodoListEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
+from .coordinator import TickTickConfigEntry, TickTickCoordinator
+from .entity import TickTickEntity
+from .ticktick_api_python.models.project import Kind
+from .ticktick_api_python.models.task import Task
+from .ticktick_api_python.ticktick_api import TickTickError
 
-_LOGGER = logging.getLogger(__name__)
+# Writes go to TickTick one at a time.
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: TickTickConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the TickTick todo platform config entry."""
-    coordinator: TickTickCoordinator = hass.data[DOMAIN][entry.entry_id]
-    projects = await coordinator.async_get_projects()
-    _LOGGER.debug("TickTick todo platform: %d project(s) found", len(projects))
-    async_add_entities(
-        TickTickTodoListEntity(coordinator, entry.entry_id, project.id, project.name)
-        for project in projects
-        if project.kind == Kind.TASK
-    )
+    """Set up one to-do list per TickTick task list, including lists added later."""
+    coordinator = entry.runtime_data.coordinator
+    known: set[str] = set()
+
+    @callback
+    def _async_add_new_lists() -> None:
+        if coordinator.last_update_success:
+            # Lists deleted in TickTick lose their entities (see
+            # _async_sync_devices); forget them so they come back if the
+            # list is restored.
+            known.intersection_update(coordinator.data or {})
+        new_ids = {
+            project_id
+            for project_id, project_with_tasks in (coordinator.data or {}).items()
+            if project_with_tasks.project.kind in (Kind.TASK, None)
+        } - known
+        if not new_ids:
+            return
+        known.update(new_ids)
+        async_add_entities(
+            TickTickTodoListEntity(coordinator, project_id) for project_id in new_ids
+        )
+
+    _async_add_new_lists()
+    entry.async_on_unload(coordinator.async_add_listener(_async_add_new_lists))
 
 
 def _format_date_for_comparison(date_value) -> str:
@@ -56,21 +78,24 @@ def _map_task(
     """Convert a TodoItem to Task."""
     modified = False
     if api_task:
+        # Work on a copy, the original belongs to the coordinator's data and
+        # must stay as TickTick reported it if the write fails.
+        api_task = copy.copy(api_task)
         if (item.summary or "").strip() != (api_task.title or "").strip():
             api_task.title = item.summary
             modified = True
         if (item.description or "").strip() != (api_task.content or "").strip():
             api_task.content = item.description
             modified = True
-        
+
         # Handle due date comparison with proper type checking
         item_due_str = _format_date_for_comparison(item.due)
         api_due_str = _format_date_for_comparison(api_task.dueDate)
-        
+
         if item_due_str != api_due_str:
             api_task.dueDate = item.due
             modified = True
-            
+
         return api_task, modified
     return Task(
         projectId=projectId,
@@ -80,9 +105,10 @@ def _map_task(
     ), modified
 
 
-class TickTickTodoListEntity(CoordinatorEntity[TickTickCoordinator], TodoListEntity):
-    """A TickTick TodoListEntity."""
+class TickTickTodoListEntity(TickTickEntity, TodoListEntity):
+    """A TickTick task list as a to-do list."""
 
+    _attr_translation_key = "task_list"
     _attr_supported_features = (
         TodoListEntityFeature.CREATE_TODO_ITEM
         | TodoListEntityFeature.UPDATE_TODO_ITEM
@@ -92,117 +118,96 @@ class TickTickTodoListEntity(CoordinatorEntity[TickTickCoordinator], TodoListEnt
         | TodoListEntityFeature.SET_DESCRIPTION_ON_ITEM
     )
 
-    def __init__(
-        self,
-        coordinator: TickTickCoordinator,
-        config_entry_id: str,
-        project_id: str,
-        project_name: str,
-    ) -> None:
+    def __init__(self, coordinator: TickTickCoordinator, project_id: str) -> None:
         """Initialize TickTickTodoListEntity."""
-        super().__init__(coordinator=coordinator)
-        self._project_id = project_id
-        self._attr_unique_id = f"{config_entry_id}-{project_id}"
-        self._attr_name = project_name
-        self._attr_todo_items = []
+        super().__init__(coordinator, project_id)
+        # Unchanged from earlier versions, so existing entities keep their
+        # entity IDs.
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}-{project_id}"
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
+    @property
+    def todo_items(self) -> list[TodoItem] | None:
+        """Return the open tasks of the list, newest first."""
+        if (project_with_tasks := self.project_with_tasks) is None:
+            return None
+        return [
+            TodoItem(
+                uid=task.id,
+                summary=task.title,
+                # TickTick only returns open tasks, completed ones are
+                # filtered out before they get here.
+                status=TodoItemStatus.COMPLETED
+                if task.status
+                else TodoItemStatus.NEEDS_ACTION,
+                due=task.dueDate,
+                description=task.content or None,  # Don't use empty string
+            )
+            for task in reversed(project_with_tasks.tasks or [])
+        ]
 
-        projects_with_tasks = self.coordinator.data
-
-        if projects_with_tasks is None:
-            self._attr_todo_items = None
-        else:
-            tasks_to_add = []
-            for project_with_tasks in projects_with_tasks:
-                if (
-                    project_with_tasks.project.id != self._project_id
-                    or not project_with_tasks.tasks
-                ):
-                    continue
-
-                for task in project_with_tasks.tasks:
-                    tasks_to_add.insert(0,  # noqa: PERF401
-                        TodoItem(
-                            uid=task.id,
-                            summary=task.title,
-                            status=TodoItemStatus.COMPLETED
-                            if task.status == TaskStatus.COMPLETED
-                            else TodoItemStatus.NEEDS_ACTION,
-                            due=task.dueDate,
-                            description=task.content or None,  # Don't use empty string
-                        )
-                    )
-
-            if tasks_to_add:
-                self._attr_todo_items = tasks_to_add
-
-        super()._handle_coordinator_update()
+    def _find_task(self, uid: str | None) -> Task | None:
+        project_with_tasks = self.project_with_tasks
+        if project_with_tasks is None:
+            return None
+        return next(
+            (task for task in project_with_tasks.tasks or [] if task.id == uid), None
+        )
 
     async def async_create_todo_item(self, item: TodoItem) -> None:
         """Create a To-do item."""
         if item.status != TodoItemStatus.NEEDS_ACTION:
-            raise ValueError("Only active tasks may be created.")
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="create_completed"
+            )
         mapped_task, _ = _map_task(item, self._project_id)
-        await self.coordinator.api.create_task(mapped_task)
+        try:
+            await self.coordinator.api.create_task(mapped_task, returnAsJson=True)
+        except TickTickError as err:
+            raise _write_error(err) from err
         await self.coordinator.async_refresh()
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
         """Update a To-do item."""
-
-        async def process_status_change() -> bool:
-            if item.status is not None:
-                # Only update status if changed
-                for existing_item in self._attr_todo_items or ():
-                    if existing_item.uid != item.uid:
-                        continue
-
-                    if item.status != existing_item.status:
-                        if item.status == TodoItemStatus.COMPLETED:
-                            await self.coordinator.api.complete_task(
-                                projectId=self._project_id, taskId=item.uid
-                            )
-                            return True
-                        # else:
-                        # Not supported by TickTick as they don't return completed tasks
-            return False
-
-        projects_with_tasks = self.coordinator.data
-        api_task = next(
-            (
-                task
-                for project_with_tasks in projects_with_tasks
-                if project_with_tasks.tasks
-                for task in project_with_tasks.tasks
-                if task.id == item.uid
-            ),
-            None,
-        )
-
-        if await process_status_change():  # This should be changed if completing the task will support also changing description etc.
-            await self.coordinator.async_refresh()
-            return
-
-        mapped_task, is_modified = _map_task(item, self._project_id, api_task)
-
-        if is_modified:
-            await self.coordinator.api.update_task(mapped_task)
-
+        api_task = self._find_task(item.uid)
+        try:
+            if item.status == TodoItemStatus.COMPLETED and (
+                api_task is None or not api_task.status
+            ):
+                # Completing is its own endpoint in TickTick. Reopening a
+                # completed task isn't possible through TickTick's API, and
+                # completed tasks aren't listed here anyway.
+                await self.coordinator.api.complete_task(
+                    projectId=self._project_id, taskId=item.uid
+                )
+            else:
+                mapped_task, is_modified = _map_task(item, self._project_id, api_task)
+                if is_modified:
+                    await self.coordinator.api.update_task(
+                        mapped_task, returnAsJson=True
+                    )
+        except TickTickError as err:
+            raise _write_error(err) from err
         await self.coordinator.async_refresh()
 
     async def async_delete_todo_items(self, uids: list[str]) -> None:
-        """Delete a To-do item."""
-        await asyncio.gather(
-            *[
-                self.coordinator.api.delete_task(projectId=self._project_id, taskId=uid)
-                for uid in uids
-            ]
-        )
+        """Delete To-do items."""
+        try:
+            await asyncio.gather(
+                *(
+                    self.coordinator.api.delete_task(
+                        projectId=self._project_id, taskId=uid
+                    )
+                    for uid in uids
+                )
+            )
+        except TickTickError as err:
+            raise _write_error(err) from err
         await self.coordinator.async_refresh()
 
-    async def async_added_to_hass(self) -> None:
-        """When entity is added to hass update state from existing coordinator data."""
-        await super().async_added_to_hass()
-        self._handle_coordinator_update()
+
+def _write_error(err: TickTickError) -> HomeAssistantError:
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="service_failed",
+        translation_placeholders={"error": str(err)},
+    )

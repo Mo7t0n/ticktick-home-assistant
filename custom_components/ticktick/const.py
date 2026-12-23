@@ -29,3 +29,6 @@ DELETE_TASK = GET_TASK
 # === Project Scope ===
 GET_PROJECTS = f"{BASE_API_URL}/project"
 GET_PROJECTS_WITH_TASKS = f"{BASE_API_URL}/project/{{{PROJECT_ID}}}/data"
+
+# === Actions === #
+CONF_CONFIG_ENTRY_ID = "config_entry_id"

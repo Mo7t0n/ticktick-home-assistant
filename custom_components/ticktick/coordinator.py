@@ -1,63 +1,93 @@
 """DataUpdateCoordinator for the TickTick component."""
 
-import asyncio
-from datetime import timedelta
-import logging
+from __future__ import annotations
 
-from custom_components.ticktick.ticktick_api_python.models.project import Project
-from custom_components.ticktick.ticktick_api_python.models.project_with_tasks import (
-    ProjectWithTasks,
-)
-from custom_components.ticktick.ticktick_api_python.ticktick_api import (
-    TickTickAPIClient,
-)
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES, DOMAIN
+from .ticktick_api_python.models.project_with_tasks import ProjectWithTasks
+from .ticktick_api_python.ticktick_api import (
+    TickTickAPIClient,
+    TickTickAuthError,
+    TickTickError,
+)
 
-class TickTickCoordinator(DataUpdateCoordinator[list[ProjectWithTasks]]):
-    """Coordinator for updating task data from TickTick."""
+_LOGGER = logging.getLogger(__name__)
+
+type TickTickConfigEntry = ConfigEntry[TickTickRuntimeData]
+
+
+@dataclass
+class TickTickRuntimeData:
+    """Data kept for a loaded TickTick config entry."""
+
+    client: TickTickAPIClient
+    coordinator: TickTickCoordinator
+
+
+class TickTickCoordinator(DataUpdateCoordinator[dict[str, ProjectWithTasks]]):
+    """Fetch all open TickTick lists with their open tasks.
+
+    The data is keyed by project (list) id. The list of projects itself is
+    fetched on every update, so lists created, renamed or deleted in
+    TickTick show up in Home Assistant without a restart.
+    """
+
+    config_entry: TickTickConfigEntry
 
     def __init__(
         self,
         hass: HomeAssistant,
-        logger: logging.Logger,
-        entry: ConfigEntry | None,
-        update_interval: timedelta,
+        entry: TickTickConfigEntry,
         api: TickTickAPIClient,
-        access_token: str,
     ) -> None:
         """Initialize the TickTick coordinator."""
         super().__init__(
             hass,
-            logger,
+            _LOGGER,
             config_entry=entry,
-            name="TickTick",
-            update_interval=update_interval,
+            name=DOMAIN,
+            update_interval=timedelta(
+                minutes=entry.options.get(
+                    CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES
+                )
+            ),
         )
         self.api = api
-        self._projects: list[Project] | None = None
-        self.access_token = access_token
 
-    async def _async_update_data(self) -> list[ProjectWithTasks]:
+    async def _async_update_data(self) -> dict[str, ProjectWithTasks]:
         """Fetch projects with tasks from the TickTick API."""
         try:
-            if self._projects is None:
-                await self.async_get_projects()
+            projects = await self.api.get_projects()
+            projects_with_tasks = await asyncio.gather(
+                *(self.api.get_project_with_tasks(project.id) for project in projects)
+            )
+        except TickTickAuthError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="auth_failed"
+            ) from err
+        except TickTickError as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
-            fetch_projects_with_tasks = [
-                self.api.get_project_with_tasks(project.id)
-                for project in self._projects
-            ]
-
-            return await asyncio.gather(*fetch_projects_with_tasks)
-        except Exception as err:
-            raise UpdateFailed(f"Error communicating with API: {err}") from err
-
-    async def async_get_projects(self) -> list[Project]:
-        """Return TickTick projects fetched at most once."""
-        if self._projects is None:
-            self._projects = await self.api.get_projects()
-        return self._projects
+        # /project/{id}/data returns the project itself too, but the entry
+        # from the project list is the one that reliably carries all fields
+        # (kind, color, ...), so that one is kept.
+        result: dict[str, ProjectWithTasks] = {}
+        for project, project_with_tasks in zip(
+            projects, projects_with_tasks, strict=True
+        ):
+            project_with_tasks.project = project
+            result[project.id] = project_with_tasks
+        return result
