@@ -14,7 +14,7 @@ body:
     attributes:
       label: Integration version
       description: Shown in HACS, or under Settings → Devices & services → TickTick.
-      placeholder: v1.3.0
+      placeholder: v1.3.1
     validations:
       required: true
   - type: input
